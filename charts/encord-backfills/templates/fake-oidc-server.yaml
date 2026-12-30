@@ -1,0 +1,90 @@
+# Stands in for a customer's SSO, such as Entra ID or Okta. It is Dex, a real OpenID Connect
+# provider with a login page, with a fixed list of users. scripts/auth.sh registers it in Zitadel.
+apiVersion: v1
+kind: Service
+metadata:
+  name: fake-oidc-server
+spec:
+  selector:
+    app: fake-oidc-server
+  ports:
+    - port: 5556
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fake-oidc-server
+data:
+  config.yaml: |
+    issuer: https://oidc.{{ .Values.global.baseDomain }}
+    storage:
+      type: memory
+    web:
+      http: 0.0.0.0:5556
+    oauth2:
+      skipApprovalScreen: true
+    enablePasswordDB: true
+    staticClients:
+      - id: {{ .Values.oidc.clientId }}
+        secret: {{ .Values.oidc.clientSecret }}
+        name: Zitadel
+        redirectURIs:
+          - https://auth.{{ .Values.global.baseDomain }}/idps/callback
+    staticPasswords:
+      {{- range .Values.oidc.users }}
+      - email: {{ .name }}@oidc.{{ $.Values.global.baseDomain }}
+        username: {{ .name }}
+        preferredUsername: {{ .name }}@oidc.{{ $.Values.global.baseDomain }}
+        userID: {{ .name }}
+        hash: {{ $.Values.oidc.passwordHash | quote }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fake-oidc-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fake-oidc-server
+  template:
+    metadata:
+      labels:
+        app: fake-oidc-server
+      annotations:
+        # Dex only reads its config at startup.
+        checksum/config: {{ list .Values.oidc .Values.global.baseDomain | toJson | sha256sum }}
+    spec:
+      containers:
+        - name: dex
+          image: {{ .Values.images.fakeOidcServer }}
+          args: [dex, serve, /etc/dex/config.yaml]
+          ports:
+            - containerPort: 5556
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 5556
+            periodSeconds: 5
+          volumeMounts:
+            - name: config
+              mountPath: /etc/dex
+      volumes:
+        - name: config
+          configMap:
+            name: fake-oidc-server
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: fake-oidc-server
+spec:
+  parentRefs:
+    - name: encord
+  hostnames:
+    - oidc.{{ .Values.global.baseDomain }}
+  rules:
+    - backendRefs:
+        - name: fake-oidc-server
+          port: 5556

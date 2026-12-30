@@ -3,7 +3,21 @@
 Runs the Encord on-prem stack on a laptop, in a local [kind](https://kind.sigs.k8s.io/)
 cluster, to test the on-prem Helm charts without a cloud account.
 
-To develop the app itself, use the Docker Compose stack in `cord-backend/local-dev/` instead.
+## This or Docker Compose?
+
+`cord-backend/local-dev/` has a Docker Compose stack for developing the app. Use that one to write
+code, and this one to test what customers install.
+
+|             | This repo                               | Docker Compose                       |
+| ----------- | --------------------------------------- | ------------------------------------ |
+| Runs        | The release's own charts and images     | The backend from your checkout       |
+| Code change | Build an image and restart              | Mounted into the containers          |
+| Frontend    | Included                                | Run separately, from `cord-frontend` |
+| Login       | Zitadel, at the version customers get   | WorkOS, as in SaaS                   |
+| Use it for  | Charts, upgrades, on-prem login and SSO | Writing and debugging code           |
+
+Compose also has `zitadel` and `on_prem` profiles for on-prem login. They describe that setup a
+second time, by hand, and have fallen behind the charts.
 
 ## Overview
 
@@ -25,6 +39,7 @@ flowchart LR
   subgraph backfills[encord-backfills]
     databases[("Postgres, ClickHouse, Redis")]
     storage[(Fake GCS)]
+    oidc[Fake OIDC]
   end
 
   gateway -->|app| frontend
@@ -32,11 +47,13 @@ flowchart LR
   gateway -->|ws| broker
   gateway -->|auth| zitadel
   gateway -->|storage| storage
+  gateway -->|oidc| oidc
 
   api --> databases
   api --> rabbitmq
   broker --> rabbitmq
   zitadel --> databases
+  zitadel --> oidc
 ```
 
 The three groups are Helm charts. `encord-app` and `encord-app-dependencies` are Encord's own.
@@ -52,6 +69,7 @@ brings. This is how the setup compares:
 | ClickHouse   | ClickHouse Cloud or self-hosted | ClickHouse 25.4                                 |
 | Redis        | ElastiCache, Memorystore        | Redis 7                                         |
 | File storage | S3, GCS, Azure Blob             | fake-gcs-server, and a fake Google token server |
+| SSO          | Entra ID, Okta and others       | Dex                                             |
 
 ## Quick start
 
@@ -66,7 +84,7 @@ REPLICATED_LICENSE_ID=... make up # cluster and what a customer provides
 make images                       # optional: native images for Apple silicon
 make install                      # the Encord charts
 make auth                         # login setup in Zitadel
-make seed                         # first user and organisation
+make seed                         # first users and organisations
 ```
 
 Trust the certificate (macOS). The app calls `api.` and `auth.` in the background, where the
@@ -89,7 +107,7 @@ Pass these to `make`, for example `make install ENCORD_VERSION=2.74.0`.
 | ----------------------------- | --------------------------- | ------------------------------------------------ |
 | `ENCORD_VERSION`              | `images`, `install`, `auth` | The release set in the `Makefile`                |
 | `CHARTS`                      | `install`, `auth`           | Empty: the release's own charts                  |
-| `BACKEND`                     | `images`                    | `~/git/encord-team/cord-backend/master`          |
+| `BACKEND`                     | `images`, `test-auth`       | `~/git/encord-team/cord-backend/master`          |
 | `TEMPLATE`                    | `auth`, `seed`              | `~/git/encord-team/encord-on-prem-template/main` |
 | `SEED_EMAIL`, `SEED_PASSWORD` | `seed`                      | `demo@encord.localtest.me`, `Local-User-1!`      |
 
@@ -109,6 +127,16 @@ placeholders that the release build replaces.
 `make images` builds the release's backend images for arm64 from its source commit, and puts
 the published frontend files on an arm64 web server. Run it once per release and per cluster.
 These images lack the Ubuntu Pro security patches, so keep them local.
+
+**SSO.** Log in as `alice@oidc.encord.localtest.me` or `bob@oidc.encord.localtest.me`, password
+`Local-User-1!`. The app sends them to the fake OIDC server, and they join the organisation
+`Encord-OIDC` on their first login. To test an invited user, first invite `bob` from that
+organisation as `demo`. Add users under `oidc` in `charts/encord-backfills/values.yaml`, then run
+`make up`.
+
+**Login tests.** `make test-auth` runs the `zitadel-integration-tests` of `cord-backend` against
+the cluster, at the release's commit. They play an SSO server themselves, on port 56789, and
+log in to the organisation `ACME SSO`.
 
 ## Configuration
 
@@ -135,6 +163,9 @@ data in Postgres is encrypted with its key.
 - **Login.** `make auth` runs the OpenTofu files of `encord-on-prem-template`, without the part
   that needs EKS or AKS. It signs in as `iam-admin`, which Zitadel creates on its first start;
   customers create that user by hand.
+- **SSO.** Zitadel refuses to call private addresses by default, which is where our SSO servers
+  are, so `values/encord-app-dependencies.yaml` shortens its deny list. A customer whose SSO
+  server is on a private network needs the same.
 - **Images.** They come through Replicated's proxy, with the licence ID as username and password.
 
 ## Known gaps

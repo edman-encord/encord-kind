@@ -4,4 +4,4 @@
 *.pem
 *.key
 *.crt
-.state/
+.state

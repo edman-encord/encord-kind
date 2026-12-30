@@ -26,10 +26,37 @@ rabbitmq:
     erlangCookie: encord-local-erlang-cookie
 
 encord-platform-auth:
+  # Our own certificate, which the fake OIDC server is behind.
+  env:
+    - name: SSL_CERT_FILE
+      value: /encord-kind-ca/ca-bundle.crt
+  extraVolumes:
+    - name: encord-kind-ca
+      configMap:
+        name: encord-kind-ca
+  extraVolumeMounts:
+    - name: encord-kind-ca
+      mountPath: /encord-kind-ca
+      readOnly: true
   zitadel:
     masterkey: "0123456789abcdef0123456789abcdef" # exactly 32 bytes
     configmapConfig:
       ExternalDomain: auth.encord.localtest.me
+      # Zitadel refuses to call private addresses, which is where our SSO servers are. This is
+      # its default list without 10.0.0.0/8 (the cluster) and 192.168.0.0/16 (the host).
+      HTTPClient:
+        DenyList:
+          - localhost
+          - 0.0.0.0/8
+          - 100.64.0.0/10
+          - 127.0.0.0/8
+          - 169.254.0.0/16
+          - 172.16.0.0/12
+          - 198.18.0.0/15
+          - "::/128"
+          - "::1/128"
+          - fc00::/7
+          - fe80::/10
       # The service user `make auth` works with, an instance owner. Zitadel creates it on its
       # first start only, and the chart saves its key and token in the secrets iam-admin and
       # iam-admin-pat. The Encord chart turns it off; customers create theirs by hand.

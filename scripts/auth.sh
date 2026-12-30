@@ -36,7 +36,10 @@ copy_template() {
     sed '/<!-- BEGIN provider:/,/<!-- END provider:/d' "${template_dir}/${file}" >"${work_dir}/${file}"
   done
 
-  # The last three only satisfy the variables' validation, nothing here uses them.
+  cp "${repo_dir}/zitadel/"*.tf "${work_dir}/"
+
+  # idp_oidc is the fake OIDC server in charts/encord-backfills.
+  # cloud_provider, aws_region and eks_cluster_name only satisfy the variables' validation.
   cat >"${work_dir}/terraform.tfvars" <<TFVARS
 customer_name            = "Encord-Local"
 zitadel_domain           = "auth.${base_domain}"
@@ -48,6 +51,12 @@ app_namespace            = "${namespace}"
 cloud_provider           = "aws"
 aws_region               = "unused"
 eks_cluster_name         = "unused"
+idp_oidc = {
+  name          = "Fake OIDC"
+  client_id     = "zitadel"
+  client_secret = "encord-local"
+  issuer        = "https://oidc.${base_domain}"
+}
 TFVARS
 }
 
@@ -82,6 +91,7 @@ write_secrets() {
     --from-file="${credentials}/auth-api-app.json" \
     --from-file="${credentials}/identifiers.json" \
     --from-file="${work_dir}/service-account.json"
+  apply_secret zitadel-integration-tests --from-file=idp-id="${credentials}/integration-tests-idp-id"
   apply_secret zitadel-frontend-client --from-literal="encord-client-id=${client_id}"
 }
 
