@@ -96,7 +96,7 @@ main() {
   run_tofu
   write_secrets
   # The chart copies the client ID into the frontend's config.
-  "${repo_dir}/scripts/install.sh" ${charts_dir:+"${charts_dir}"}
+  "${repo_dir}/scripts/install.sh" --app-only ${charts_dir:+"${charts_dir}"}
   restart_app
 }
 

@@ -3,12 +3,19 @@
 # Install the on-prem charts: the published release by default, as a customer does, or the
 # charts of a cord-backend checkout, to test a branch.
 #
-# Usage: ENCORD_VERSION=2.74.0 scripts/install.sh [path/to/cord-backend/<worktree>/replicated]
+# Usage: ENCORD_VERSION=2.74.0 scripts/install.sh [--app-only] [path/to/cord-backend/<worktree>/replicated]
+#
+# --app-only leaves encord-app-dependencies as it is.
 
 set -euo pipefail # no -x, it would trace the licence ID
 
 source "$(dirname "$0")/lib.sh"
 
+app_only=false
+if [[ "${1:-}" == "--app-only" ]]; then
+  app_only=true
+  shift
+fi
 charts_dir="${1:-${release_dir}}"
 image_tags=() # extra helm arguments, only for a branch's charts
 
@@ -81,7 +88,9 @@ main() {
   if [[ "${charts_dir}" != "${release_dir}" ]]; then
     prepare_branch_charts
   fi
-  install_dependencies
+  if [[ "${app_only}" == false ]]; then
+    install_dependencies
+  fi
   install_app
 }
 
