@@ -88,9 +88,10 @@ pull_published() { # <image> <local name>
 
 build_frontend() { # <image>
   step "Building the frontend"
-  local published="encord-kind/frontend-published:${1##*:}"
-  pull_published "$1" "${published}"
-  build -t "$1" --build-arg "PUBLISHED=${published}" - <"${repo_dir}/images/frontend.Dockerfile"
+  local published_image="encord-kind/frontend-published:${1##*:}"
+  pull_published "$1" "${published_image}"
+  build -t "$1" --build-arg "PUBLISHED_IMAGE=${published_image}" \
+    - <"${repo_dir}/images/frontend.Dockerfile"
 }
 
 load_into_node() { # <image...>
