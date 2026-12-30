@@ -1,0 +1,156 @@
+# Stands in for a customer's SSO that speaks SAML. It is SimpleSAMLphp, a real SAML identity
+# provider with a login page, with a fixed list of users. scripts/auth.sh registers it in
+# Zitadel, and gives it Zitadel's metadata in the ConfigMap fake-saml-server-sp.
+apiVersion: v1
+kind: Service
+metadata:
+  name: fake-saml-server
+spec:
+  selector:
+    app: fake-saml-server
+  ports:
+    - port: 80
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fake-saml-server
+data:
+  # Plain HTTP: the gateway does the TLS.
+  apache.conf: |
+    <VirtualHost *:80>
+      DocumentRoot /var/simplesamlphp/public
+      <Directory /var/simplesamlphp/public>
+        Require all granted
+      </Directory>
+    </VirtualHost>
+  config.php: |
+    <?php
+    $config = [
+        'baseurlpath' => 'https://saml.{{ .Values.global.baseDomain }}/',
+        'cachedir' => '/var/cache/simplesamlphp',
+        'certdir' => '/etc/fake-saml-server/tls/',
+        'secretsalt' => 'encord-local',
+        'auth.adminpassword' => 'unused, the admin module is off',
+        'timezone' => 'UTC',
+        'logging.handler' => 'stderr',
+        'enable.saml20-idp' => true,
+        'module.enable' => ['core' => true, 'saml' => true, 'exampleauth' => true],
+        'session.cookie.secure' => true,
+        'metadata.sources' => [['type' => 'flatfile']],
+    ];
+    // Zitadel's metadata, which only exists after make auth.
+    $zitadel = '/etc/fake-saml-server/sp/zitadel.xml';
+    if (is_file($zitadel)) {
+        $config['metadata.sources'][] = ['type' => 'xml', 'file' => $zitadel];
+    }
+  authsources.php: |
+    <?php
+    $config = [
+        'local-users' => [
+            'exampleauth:UserPass',
+            'users' => [
+                {{- range .Values.saml.users }}
+                {{- $email := printf "%s@saml.%s" .name $.Values.global.baseDomain }}
+                '{{ $email }}:{{ $.Values.saml.password }}' => [
+                    'email' => ['{{ $email }}'],
+                    'firstName' => ['{{ .firstName }}'],
+                    'lastName' => ['{{ .lastName }}'],
+                ],
+                {{- end }}
+            ],
+        ],
+    ];
+  saml20-idp-hosted.php: |
+    <?php
+    $metadata['https://saml.{{ .Values.global.baseDomain }}'] = [
+        'host' => '__DEFAULT__',
+        'privatekey' => 'tls.key',
+        'certificate' => 'tls.crt',
+        'auth' => 'local-users',
+        // Only accept login requests that Zitadel signed.
+        'redirect.validate' => true,
+        // The user's ID, which Zitadel links the account to.
+        'NameIDFormat' => 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
+        'authproc' => [
+            1 => [
+                'class' => 'saml:AttributeNameID',
+                'identifyingAttribute' => 'email',
+                'Format' => 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
+            ],
+        ],
+    ];
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fake-saml-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fake-saml-server
+  template:
+    metadata:
+      labels:
+        app: fake-saml-server
+      annotations:
+        checksum/config: {{ list .Values.saml .Values.global.baseDomain | toJson | sha256sum }}
+    spec:
+      containers:
+        - name: simplesamlphp
+          image: {{ .Values.images.fakeSamlServer }}
+          # Not the image's own startup script, which writes a config and a certificate.
+          args: [apache2-foreground]
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /module.php/saml/idp/metadata
+              port: 80
+            periodSeconds: 5
+          volumeMounts:
+            - name: config
+              mountPath: /etc/apache2/sites-enabled/000-default.conf
+              subPath: apache.conf
+            - name: config
+              mountPath: /var/simplesamlphp/config/config.php
+              subPath: config.php
+            - name: config
+              mountPath: /var/simplesamlphp/config/authsources.php
+              subPath: authsources.php
+            - name: config
+              mountPath: /var/simplesamlphp/metadata/saml20-idp-hosted.php
+              subPath: saml20-idp-hosted.php
+            - name: tls
+              mountPath: /etc/fake-saml-server/tls
+              readOnly: true
+            - name: sp
+              mountPath: /etc/fake-saml-server/sp
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: fake-saml-server
+        # It signs with the wildcard cert's key, to not need a key of its own.
+        - name: tls
+          secret:
+            secretName: {{ .Values.tls.secretName }}
+        - name: sp
+          configMap:
+            name: fake-saml-server-sp
+            optional: true
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: fake-saml-server
+spec:
+  parentRefs:
+    - name: encord
+  hostnames:
+    - saml.{{ .Values.global.baseDomain }}
+  rules:
+    - backendRefs:
+        - name: fake-saml-server
+          port: 80

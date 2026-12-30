@@ -36,7 +36,10 @@ copy_template() {
     sed '/<!-- BEGIN provider:/,/<!-- END provider:/d' "${template_dir}/${file}" >"${work_dir}/${file}"
   done
 
-  # The last three only satisfy the variables' validation, nothing here uses them.
+  cp "${repo_dir}/zitadel/"*.tf "${work_dir}/"
+
+  # idp_oidc and idp_saml are the fake servers in charts/encord-backfills.
+  # cloud_provider, aws_region and eks_cluster_name only satisfy the variables' validation.
   cat >"${work_dir}/terraform.tfvars" <<TFVARS
 customer_name            = "Encord-Local"
 zitadel_domain           = "auth.${base_domain}"
@@ -48,6 +51,16 @@ app_namespace            = "${namespace}"
 cloud_provider           = "aws"
 aws_region               = "unused"
 eks_cluster_name         = "unused"
+idp_oidc = {
+  name          = "Fake OIDC"
+  client_id     = "zitadel"
+  client_secret = "encord-local"
+  issuer        = "https://oidc.${base_domain}"
+}
+idp_saml = {
+  name         = "Fake SAML"
+  metadata_url = "https://saml.${base_domain}/module.php/saml/idp/metadata"
+}
 TFVARS
 }
 
@@ -56,6 +69,7 @@ run_tofu() {
   step "Setting up Zitadel"
   docker run --rm \
     --add-host "auth.${base_domain}:host-gateway" \
+    --add-host "saml.${base_domain}:host-gateway" \
     -v "${work_dir}:/work" -w /work \
     -v "${plugins_dir}:/plugins" -e TF_PLUGIN_CACHE_DIR=/plugins \
     -v "${wildcard_cert}:/wildcard.crt:ro" \
@@ -82,7 +96,23 @@ write_secrets() {
     --from-file="${credentials}/auth-api-app.json" \
     --from-file="${credentials}/identifiers.json" \
     --from-file="${work_dir}/service-account.json"
+  apply_secret zitadel-integration-tests --from-file=idp-id="${credentials}/integration-tests-idp-id"
   apply_secret zitadel-frontend-client --from-literal="encord-client-id=${client_id}"
+}
+
+# The SAML server only answers services it knows, so give it Zitadel's metadata: its address
+# and the certificate it signs with. A customer's admin does this by hand.
+register_zitadel_in_saml_server() {
+  step "Registering Zitadel in the fake SAML server"
+  local idp_id
+  idp_id="$(jq -er '.sso_idps[] | select(.type == "saml") | .id' "${work_dir}/credentials/identifiers.json")"
+  curl -sS --fail-with-body --cacert "${wildcard_cert}" -o "${work_dir}/zitadel-saml.xml" \
+    "https://auth.${base_domain}/idps/${idp_id}/saml/metadata"
+
+  kubectl -n "${namespace}" create configmap fake-saml-server-sp \
+    --from-file=zitadel.xml="${work_dir}/zitadel-saml.xml" --dry-run=client -o yaml \
+    | kubectl apply -f -
+  restart deployment/fake-saml-server
 }
 
 main() {
@@ -95,6 +125,7 @@ main() {
   copy_template
   run_tofu
   write_secrets
+  register_zitadel_in_saml_server
   # The chart copies the client ID into the frontend's config.
   "${repo_dir}/scripts/install.sh" --app-only ${charts_dir:+"${charts_dir}"}
   restart_app

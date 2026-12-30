@@ -9,7 +9,7 @@ TEMPLATE ?= $(HOME)/git/encord-team/encord-on-prem-template/main
 # A cord-backend checkout, to build arm64 images from. It can be on any branch.
 BACKEND ?= $(HOME)/git/encord-team/cord-backend/master
 
-.PHONY: up images install auth seed down
+.PHONY: up images install auth seed test-auth down
 
 # Cluster plus the prerequisites a customer provides.
 up:
@@ -29,6 +29,10 @@ auth:
 # First user and organisation.
 seed:
 	./scripts/seed.sh $(TEMPLATE)
+
+# cord-backend's own login tests, against the cluster.
+test-auth:
+	./scripts/test-auth.sh $(BACKEND)
 
 down:
 	kind delete cluster --name encord
