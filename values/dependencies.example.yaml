@@ -1,0 +1,47 @@
+# Values for encord-app-dependencies only, on top of common.yaml.
+# Copy to values/dependencies.yaml (gitignored). Local-only passwords: fine to keep as is.
+# Zitadel's TLS cert and key are passed by scripts/install-encord.sh from .state/.
+
+# The SDK needs a licence that only an install through Replicated injects, and --wait would
+# hang on it. Encord runs without it, only licence reporting is lost.
+replicated:
+  replicaCount: 0
+
+# kind's default StorageClass is "standard"; the chart defaults to gp3 (EBS).
+redis-ml-cache:
+  global:
+    defaultStorageClass: standard
+  master:
+    resources:
+      requests:
+        memory: 256Mi
+        cpu: 100m
+
+rabbitmq:
+  global:
+    defaultStorageClass: standard
+  auth:
+    username: encord
+    password: encord-local # must match global.rabbitmq.password in common.yaml
+    erlangCookie: encord-local-erlang-cookie
+
+encord-platform-auth:
+  zitadel:
+    masterkey: "0123456789abcdef0123456789abcdef" # exactly 32 bytes
+    configmapConfig:
+      ExternalDomain: auth.encord.localtest.me
+    secretConfig:
+      FirstInstance:
+        Org:
+          Human:
+            Email:
+              Address: admin@encord.localtest.me
+            Password: "Local-Admin-1!"
+      Database:
+        postgres:
+          Host: postgres.encord-app.svc.cluster.local
+          User:
+            Password: encord-app-auth
+          Admin:
+            Username: postgres
+            Password: postgres

@@ -1,0 +1,62 @@
+# Values shared by encord-app-dependencies and encord-app on kind.
+# Copy to values/common.yaml (gitignored). Works as is; scripts/generate-values.sh adds the
+# generated credentials (appSecrets and the GCP key) in .state/generated.yaml.
+# Keys follow cord-backend/replicated/*/values.yaml; check them there when the charts change.
+global:
+  baseDomain: encord.localtest.me # *.localtest.me resolves to 127.0.0.1
+
+  # The charts only know aws, azure and gcp, and use it for file storage.
+  # gcp is the only one whose endpoint can be moved, so the app bucket is fake GCS
+  # (manifests/infra/fake-gcs.yaml, values/local-services.yaml).
+  cloudProvider: gcp
+  gcp:
+    projectId: encord-local
+    storageBucket: encord-local # the directory fake-gcs.yaml creates
+
+  # Routes attach to the shared Gateway in manifests/gateway/gateway.yaml.
+  gatewayType: gateway
+  gatewayProvider: envoy
+  gatewayClassName: envoy
+  noGatewayOnlyHttpRoutes: true
+  parentGatewayName: encord
+
+  # Pulled through Replicated's proxy. scripts/up.sh creates the pull secret
+  # encord-app-registry from REPLICATED_LICENSE_ID, so the chart must not create it.
+  image:
+    baseRegistry: images.app.encord.com/proxy/encord-app
+  imagePullSecretExists: true
+
+  secrets:
+    mode: internally_managed
+
+  postgres:
+    address: postgres.encord-app.svc.cluster.local
+    port: 5432
+    user: postgres
+    password: postgres
+    sslMode: disable
+
+  clickHouse:
+    address: clickhouse.encord-app.svc.cluster.local
+    port: 8123
+    user: default
+    password: default
+    secure: false
+
+  redisHost:
+    address: redis.encord-app.svc.cluster.local
+    port: 6379
+    password: ""
+    secure: false
+
+  rabbitmq:
+    user: encord
+    password: encord-local
+
+  # Index and Active stay off, so encord-index-active and Kubeflow are not needed.
+  replicated:
+    licenseFields:
+      is_index_or_active_enabled:
+        value: false
+      is_evaluations_enabled:
+        value: false

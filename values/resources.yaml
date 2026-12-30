@@ -1,0 +1,34 @@
+# Scales encord-app down to fit a laptop. The chart defaults are production sizes
+# (about 75Gi of memory requests: api-server 3 x 8Gi, celery-worker-general 26Gi,
+# ml-inference 22Gi). Requests here are small so everything schedules on one kind
+# node; limits stay high enough for a workload to start. No credentials, so committed.
+
+api-server:
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 3Gi
+
+celery-worker:
+  autoscaling:
+    enabled: false
+  envVars:
+    CELERY_GENERAL_WORKER_CONCURRENCY: "2"
+  containers:
+    celery-worker-general:
+      resources:
+        requests:
+          cpu: 250m
+          memory: 512Mi
+        limits:
+          cpu: "2"
+          memory: 3Gi
+
+# Model inference (SAM and friends). Not needed to log in and click around, and its
+# defaults alone are bigger than the laptop. Set replicaCount: 1 here to test it.
+ml-inference:
+  replicaCount: 0
