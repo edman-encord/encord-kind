@@ -145,8 +145,13 @@ The password is `Local-User-1!` for everyone.
 | `bob@oidc.encord.localtest.me`   | `Encord-OIDC`  | OIDC     | `fake-oidc-server`  |
 | `carol@saml.encord.localtest.me` | `Encord-SAML`  | SAML     | `fake-saml-server`  |
 
-`demo` is an admin of all three. The others join their organisation on their first login. To test
-an invited user, first invite `bob` to `Encord-OIDC` as `demo`.
+There are three organisations because each can only have one SSO provider. They play three
+customers: one without SSO, one with OIDC and one with SAML. A real install usually has just one.
+A fourth, `ACME SSO`, is only for `make test-auth`.
+
+`demo` is an admin of all three, to be able to invite users to them, so it has to pick a workspace
+after logging in. `Encord-Local` is the usual one. The others join their organisation on their
+first login. To test an invited user, first invite `bob` to `Encord-OIDC` as `demo`.
 
 Add users under `oidc` or `saml` in `charts/encord-backfills/values.yaml`, then run `make up`.
 
