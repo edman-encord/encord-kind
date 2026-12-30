@@ -1,0 +1,36 @@
+# Domain, bucket and database credentials come from the same global.* values as the Encord
+# charts, so install this with -f values/common.yaml. They have no defaults here on purpose.
+global:
+  postgres: {}
+  clickHouse: {}
+  gcp: {}
+
+# Same images as cord-backend/local-dev where it has them.
+images:
+  postgres: postgres:18
+  clickhouse: clickhouse/clickhouse-server:25.4-alpine
+  redis: redis:7-alpine
+  fakeGcsServer: fsouza/fake-gcs-server:1.54.0
+  fakeGcpTokenServer: nginx:1.29-alpine
+  busybox: busybox:1.37
+
+# Size of each volume: Postgres, ClickHouse and the fake GCS bucket.
+storage:
+  postgres: 10Gi
+  clickhouse: 10Gi
+  fakeGcsServer: 10Gi
+
+gateway:
+  # Where Envoy Gateway runs. The EnvoyProxy settings must live there.
+  controllerNamespace: envoy-gateway-system
+  # Published on the host by extraPortMappings in kind.yaml.
+  httpNodePort: 30080
+  httpsNodePort: 30443
+
+# Created by scripts/up.sh from the self-signed wildcard cert.
+tls:
+  secretName: encord-wildcard-tls
+  caConfigMapName: encord-kind-ca
+
+# Service of the Zitadel that encord-app-dependencies installs. Envoy speaks TLS to it.
+authServiceName: encord-app-dependencies-encord-platform-auth

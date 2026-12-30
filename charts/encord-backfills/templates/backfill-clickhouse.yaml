@@ -3,7 +3,9 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: clickhouse
+  # Not "clickhouse": Kubernetes would set CLICKHOUSE_PORT=tcp://... in every pod of the namespace,
+  # and the Encord apps read CLICKHOUSE_* as their own settings.
+  name: backfill-clickhouse
 spec:
   selector:
     app: clickhouse
@@ -18,7 +20,7 @@ kind: StatefulSet
 metadata:
   name: clickhouse
 spec:
-  serviceName: clickhouse
+  serviceName: backfill-clickhouse
   replicas: 1
   selector:
     matchLabels:
@@ -30,12 +32,12 @@ spec:
     spec:
       containers:
         - name: clickhouse
-          image: clickhouse/clickhouse-server:25.4-alpine
+          image: {{ .Values.images.clickhouse }}
           env:
             - name: CLICKHOUSE_USER
-              value: default
+              value: {{ required "global.clickHouse.user is not set, pass -f values/common.yaml" .Values.global.clickHouse.user | quote }}
             - name: CLICKHOUSE_PASSWORD
-              value: default
+              value: {{ required "global.clickHouse.password is not set, pass -f values/common.yaml" .Values.global.clickHouse.password | quote }}
             - name: CLICKHOUSE_DB
               value: encord_analytics
           ports:
@@ -56,4 +58,4 @@ spec:
         accessModes: ["ReadWriteOnce"]
         resources:
           requests:
-            storage: 10Gi
+            storage: {{ .Values.storage.clickhouse }}

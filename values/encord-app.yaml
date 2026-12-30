@@ -1,0 +1,74 @@
+# Values for encord-app only, on top of common.yaml. They do two things.
+#
+# Point the workloads at the local stand-ins:
+# - LOCAL_DEV_GCP_STORAGE_API_ENDPOINT sends the GCS client to fake GCS.
+# - The CA bundle (public CAs plus our self-signed wildcard, made by scripts/up.sh) lets pods
+#   call https://auth. and https://storage. through the Gateway. The charts have no CA option.
+# These beat .env.onprem, because dotenvx run doesn't override variables already set.
+#
+# Scale it down to fit a laptop. The chart defaults are production sizes (about 75Gi of memory
+# requests: api-server 3 x 8Gi, celery-worker-general 26Gi, ml-inference 22Gi). Requests here
+# are small so everything schedules on one kind node; limits stay high enough to start.
+
+# Reused by the workloads below through the YAML anchors. The chart itself ignores this key.
+x-shared-pod-config:
+  envVars: &envVars
+    LOCAL_DEV_GCP_STORAGE_API_ENDPOINT: https://storage.encord.localtest.me
+    SSL_CERT_FILE: /etc/encord-kind/ca-bundle.crt
+    REQUESTS_CA_BUNDLE: /etc/encord-kind/ca-bundle.crt
+  volumes: &volumes
+    - name: encord-kind-ca
+      configMap:
+        name: encord-kind-ca
+  volumeMounts: &volumeMounts
+    - name: encord-kind-ca
+      mountPath: /etc/encord-kind
+      readOnly: true
+
+celery-beat:
+  envVars: *envVars
+  volumes: *volumes
+  volumeMounts: *volumeMounts
+
+message-broker:
+  envVars: *envVars
+  volumes: *volumes
+  volumeMounts: *volumeMounts
+
+api-server:
+  envVars:
+    <<: *envVars
+    UVICORN_WORKERS: "1" # the default 6 need more than the memory limit below
+  volumes: *volumes
+  volumeMounts: *volumeMounts
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 3Gi
+
+celery-worker:
+  envVars:
+    <<: *envVars
+    CELERY_GENERAL_WORKER_CONCURRENCY: "2"
+  volumes: *volumes
+  volumeMounts: *volumeMounts
+  autoscaling:
+    enabled: false
+  containers:
+    celery-worker-general:
+      resources:
+        requests:
+          cpu: 250m
+          memory: 512Mi
+        limits:
+          cpu: "2"
+          memory: 3Gi
+
+# Model inference (SAM and friends). Not needed to log in and click around, and its
+# defaults alone are bigger than the laptop. Set replicaCount: 1 here to test it.
+ml-inference:
+  replicaCount: 0

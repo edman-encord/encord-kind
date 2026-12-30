@@ -1,6 +1,6 @@
 # Values for encord-app-dependencies only, on top of common.yaml.
-# Copy to values/dependencies.yaml (gitignored). Local-only passwords: fine to keep as is.
-# Zitadel's TLS cert and key are passed by scripts/install-encord.sh from .state/.
+# The passwords are for the local cluster only.
+# Zitadel's TLS cert and key are passed by scripts/install.sh from .state/.
 
 # The SDK needs a licence that only an install through Replicated injects, and --wait would
 # hang on it. Encord runs without it, only licence reporting is lost.
@@ -30,6 +30,20 @@ encord-platform-auth:
     masterkey: "0123456789abcdef0123456789abcdef" # exactly 32 bytes
     configmapConfig:
       ExternalDomain: auth.encord.localtest.me
+      # The service user `make auth` works with, an instance owner. Zitadel creates it on its
+      # first start only, and the chart saves its key and token in the secrets iam-admin and
+      # iam-admin-pat. The Encord chart turns it off; customers create theirs by hand.
+      FirstInstance:
+        Org:
+          Machine:
+            Machine:
+              Username: iam-admin
+              Name: Local auth setup
+            MachineKey:
+              ExpirationDate: "2099-01-01T00:00:00Z"
+              Type: 1
+            Pat:
+              ExpirationDate: "2099-01-01T00:00:00Z"
     secretConfig:
       FirstInstance:
         Org:
@@ -39,7 +53,7 @@ encord-platform-auth:
             Password: "Local-Admin-1!"
       Database:
         postgres:
-          Host: postgres.encord-app.svc.cluster.local
+          Host: backfill-postgres.encord-app.svc.cluster.local
           User:
             Password: encord-app-auth
           Admin:

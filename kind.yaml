@@ -3,7 +3,7 @@ apiVersion: kind.x-k8s.io/v1alpha4
 name: encord
 nodes:
   - role: control-plane
-    # The shared Envoy Gateway is exposed as a NodePort (manifests/gateway/envoyproxy.yaml).
+    # The shared Envoy Gateway is exposed as a NodePort (charts/encord-backfills).
     # These mappings publish it on the host, so https://app.encord.localtest.me works
     # without port-forwarding.
     extraPortMappings:

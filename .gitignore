@@ -1,8 +1,5 @@
-# Real values and credentials. Only the *.example.yaml files are committed.
-values/*.yaml
-!values/*.example.yaml
-!values/resources.yaml
-!values/local-services.yaml
+# Generated files and credentials. The passwords in values/ are throwaway, for the local
+# cluster only.
 *.json
 *.pem
 *.key

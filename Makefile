@@ -1,14 +1,34 @@
-CHARTS ?= $(HOME)/git/encord-team/cord-backend/master/replicated
+# On-prem release to install. Its images are used with CHARTS too.
+export ENCORD_VERSION ?= 2.74.0
+# Empty: the published charts. Or a cord-backend worktree's replicated/ directory.
+CHARTS ?=
 
-.PHONY: up install down
+# An encord-on-prem-template worktree, for its Zitadel setup and onboarding script.
+TEMPLATE ?= $(HOME)/git/encord-team/encord-on-prem-template/main
+
+# A cord-backend checkout, to build arm64 images from. It can be on any branch.
+BACKEND ?= $(HOME)/git/encord-team/cord-backend/master
+
+.PHONY: up images install auth seed down
 
 # Cluster plus the prerequisites a customer provides.
 up:
 	./scripts/up.sh
 
-# The Encord charts, from CHARTS (a cord-backend worktree's replicated/ directory).
+# Optional, for Apple silicon: native arm64 images instead of emulated ones.
+images:
+	./scripts/build-images.sh $(BACKEND)
+
 install:
-	./scripts/install-encord.sh $(CHARTS)
+	./scripts/install.sh $(CHARTS)
+
+# Zitadel's login setup, then the app again to pick it up.
+auth:
+	./scripts/auth.sh $(TEMPLATE) $(CHARTS)
+
+# First user and organisation.
+seed:
+	./scripts/seed.sh $(TEMPLATE)
 
 down:
 	kind delete cluster --name encord

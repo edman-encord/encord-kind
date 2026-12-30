@@ -1,0 +1,5 @@
+apiVersion: v2
+name: encord-backfills
+description: Local stand-ins for what a customer provides before installing Encord
+type: application
+version: 0.1.0

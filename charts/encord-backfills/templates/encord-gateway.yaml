@@ -5,7 +5,7 @@ apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyProxy
 metadata:
   name: encord-nodeport
-  namespace: envoy-gateway-system
+  namespace: {{ .Values.gateway.controllerNamespace }}
 spec:
   provider:
     type: Kubernetes
@@ -19,9 +19,9 @@ spec:
             spec:
               ports:
                 - port: 80
-                  nodePort: 30080
+                  nodePort: {{ .Values.gateway.httpNodePort }}
                 - port: 443
-                  nodePort: 30443
+                  nodePort: {{ .Values.gateway.httpsNodePort }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: GatewayClass
@@ -33,13 +33,13 @@ spec:
     group: gateway.envoyproxy.io
     kind: EnvoyProxy
     name: encord-nodeport
-    namespace: envoy-gateway-system
+    namespace: {{ .Values.gateway.controllerNamespace }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
   name: encord
-  namespace: encord-app
+  namespace: {{ .Release.Namespace }}
 spec:
   gatewayClassName: envoy
   listeners:
@@ -52,12 +52,31 @@ spec:
     - name: https
       port: 443
       protocol: HTTPS
-      hostname: "*.encord.localtest.me"
+      hostname: '*.{{ required "global.baseDomain is not set, pass -f values/common.yaml" .Values.global.baseDomain }}'
       tls:
         mode: Terminate
         certificateRefs:
           # Wildcard self-signed cert, created by scripts/up.sh.
-          - name: encord-wildcard-tls
+          - name: {{ .Values.tls.secretName }}
       allowedRoutes:
         namespaces:
           from: Same
+---
+# Zitadel serves HTTPS itself, so Envoy must speak TLS to it. The charts leave this to
+# whoever runs the Envoy Gateway. ca.crt is our own wildcard cert, put there by scripts/up.sh.
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: encord-platform-auth
+  namespace: {{ .Release.Namespace }}
+spec:
+  targetRefs:
+    - group: ""
+      kind: Service
+      name: {{ .Values.authServiceName }}
+  validation:
+    hostname: auth.{{ .Values.global.baseDomain }}
+    caCertificateRefs:
+      - group: ""
+        kind: ConfigMap
+        name: {{ .Values.tls.caConfigMapName }}

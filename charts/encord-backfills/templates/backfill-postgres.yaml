@@ -3,7 +3,9 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: postgres
+  # Not "postgres": Kubernetes would set POSTGRES_PORT=tcp://... in every pod of the namespace,
+  # and the Encord apps read POSTGRES_* as their own settings.
+  name: backfill-postgres
 spec:
   selector:
     app: postgres
@@ -15,7 +17,7 @@ kind: StatefulSet
 metadata:
   name: postgres
 spec:
-  serviceName: postgres
+  serviceName: backfill-postgres
   replicas: 1
   selector:
     matchLabels:
@@ -27,17 +29,17 @@ spec:
     spec:
       containers:
         - name: postgres
-          image: postgres:18
+          image: {{ .Values.images.postgres }}
           env:
             - name: POSTGRES_USER
-              value: postgres
+              value: {{ required "global.postgres.user is not set, pass -f values/common.yaml" .Values.global.postgres.user | quote }}
             - name: POSTGRES_PASSWORD
-              value: postgres
+              value: {{ required "global.postgres.password is not set, pass -f values/common.yaml" .Values.global.postgres.password | quote }}
           ports:
             - containerPort: 5432
           readinessProbe:
             exec:
-              command: ["pg_isready", "-U", "postgres"]
+              command: ["pg_isready", "-U", {{ .Values.global.postgres.user | quote }}]
             periodSeconds: 5
           volumeMounts:
             - name: data
@@ -49,4 +51,4 @@ spec:
         accessModes: ["ReadWriteOnce"]
         resources:
           requests:
-            storage: 10Gi
+            storage: {{ .Values.storage.postgres }}
