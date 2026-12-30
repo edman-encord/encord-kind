@@ -13,6 +13,7 @@ images:
   fakeGcsServer: fsouza/fake-gcs-server:1.54.0
   fakeGcpTokenServer: nginx:1.29-alpine
   fakeOidcServer: ghcr.io/dexidp/dex:v2.46.1
+  fakeSamlServer: cirrusid/simplesamlphp:v2.5.3.1.20261023T014150
   busybox: busybox:1.37
 
 # Size of each volume: Postgres, ClickHouse and the fake GCS bucket.
@@ -37,6 +38,14 @@ oidc:
     - name: alice
     - name: bob
   passwordHash: $2a$10$ve/iS85PM2RNdnvpW4/cq.i7y8Ol51x5EyFMixOlGxbSe32e6TKb. # Local-User-1!
+
+# The fake SAML server. Its users' addresses are <name>@saml.<global.baseDomain>.
+saml:
+  users:
+    - name: carol
+      firstName: Carol
+      lastName: Local
+  password: Local-User-1!
 
 # Created by scripts/up.sh from the self-signed wildcard cert.
 tls:

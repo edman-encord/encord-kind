@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Create the first user in Zitadel, and the first organisation in Encord with that user as
-# admin. Then two organisations that log in with SSO. Safe to run again.
+# admin. Then three organisations that log in with SSO. Safe to run again.
 #
 # Usage: scripts/seed.sh path/to/encord-on-prem-template/<worktree>
 
@@ -83,19 +83,25 @@ sso_preferences() {
   jq -c --arg id "$1" '. + {SSO_PROVIDER_ID: $id}' <<<"${org_preferences}"
 }
 
+# onboard_sso <organisation> <oidc|saml>: its email domain is that of the matching fake server.
+onboard_sso() {
+  local idp_id
+  idp_id="$(jq -er --arg type "$2" '.sso_idps[] | select(.type == $type) | .id' <<<"${identifiers}")" \
+    || die "Zitadel has no $2 provider. Run make auth"
+  onboard "$1" "$2.${base_domain}" "$(sso_preferences "${idp_id}")" --admin-hash="${user_id}"
+}
+
 main() {
   if [[ ! -f "${onboard_script}" ]]; then
     die "${onboard_script} not found. Set TEMPLATE to an encord-on-prem-template checkout"
   fi
 
   zitadel_login
-  local identifiers sso_idp tests_idp
+  local tests_idp
   identifiers="$(secret_value zitadel-creds identifiers.json)"
   zitadel_org="$(jq -er .customer_org_id <<<"${identifiers}")"
-  sso_idp="$(jq -er '.sso_idps[0].id' <<<"${identifiers}")" || die "no SSO provider. Run make auth"
   tests_idp="$(secret_value zitadel-integration-tests idp-id)"
 
-  local user_id
   user_id="$(find_user)"
   if [[ -z "${user_id}" ]]; then
     step "Creating the user ${email}"
@@ -103,11 +109,12 @@ main() {
   fi
 
   onboard Encord-Local "${email#*@}" "${org_preferences}" --admin-hash="${user_id}"
-  onboard Encord-OIDC "oidc.${base_domain}" "$(sso_preferences "${sso_idp}")" --admin-hash="${user_id}"
+  onboard_sso Encord-OIDC oidc
+  onboard_sso Encord-SAML saml
   # The name and domain that scripts/test-auth.sh expects.
   onboard "ACME SSO" sso.encord.ai "$(sso_preferences "${tests_idp}")"
 
-  step "Log in at https://app.${base_domain} as ${email}, or with SSO as alice@oidc.${base_domain}"
+  step "Log in at https://app.${base_domain} as ${email}, or with SSO as alice@oidc.${base_domain} or carol@saml.${base_domain}"
 }
 
 main

@@ -39,7 +39,8 @@ flowchart LR
   subgraph backfills[encord-backfills]
     databases[("Postgres, ClickHouse, Redis")]
     storage[(Fake GCS)]
-    oidc[Fake OIDC]
+    oidc[Fake OIDC server]
+    saml[Fake SAML server]
   end
 
   gateway -->|app| frontend
@@ -48,6 +49,7 @@ flowchart LR
   gateway -->|auth| zitadel
   gateway -->|storage| storage
   gateway -->|oidc| oidc
+  gateway -->|saml| saml
 
   api --> databases
   api --> rabbitmq
@@ -69,7 +71,7 @@ brings. This is how the setup compares:
 | ClickHouse   | ClickHouse Cloud or self-hosted | ClickHouse 25.4                                 |
 | Redis        | ElastiCache, Memorystore        | Redis 7                                         |
 | File storage | S3, GCS, Azure Blob             | fake-gcs-server, and a fake Google token server |
-| SSO          | Entra ID, Okta and others       | Dex                                             |
+| SSO          | Entra ID, Okta and others       | Dex for OIDC, SimpleSAMLphp for SAML            |
 
 ## Quick start
 
@@ -128,15 +130,128 @@ placeholders that the release build replaces.
 the published frontend files on an arm64 web server. Run it once per release and per cluster.
 These images lack the Ubuntu Pro security patches, so keep them local.
 
-**SSO.** Log in as `alice@oidc.encord.localtest.me` or `bob@oidc.encord.localtest.me`, password
-`Local-User-1!`. The app sends them to the fake OIDC server, and they join the organisation
-`Encord-OIDC` on their first login. To test an invited user, first invite `bob` from that
-organisation as `demo`. Add users under `oidc` in `charts/encord-backfills/values.yaml`, then run
-`make up`.
-
 **Login tests.** `make test-auth` runs the `zitadel-integration-tests` of `cord-backend` against
-the cluster, at the release's commit. They play an SSO server themselves, on port 56789, and
+the cluster, at the release's commit. They play an OIDC server themselves, on port 56789, and
 log in to the organisation `ACME SSO`.
+
+## Logging in
+
+The password is `Local-User-1!` for everyone.
+
+| User                             | Organisation   | Login    | Password checked by |
+| -------------------------------- | -------------- | -------- | ------------------- |
+| `demo@encord.localtest.me`       | `Encord-Local` | Password | Zitadel             |
+| `alice@oidc.encord.localtest.me` | `Encord-OIDC`  | OIDC     | `fake-oidc-server`  |
+| `bob@oidc.encord.localtest.me`   | `Encord-OIDC`  | OIDC     | `fake-oidc-server`  |
+| `carol@saml.encord.localtest.me` | `Encord-SAML`  | SAML     | `fake-saml-server`  |
+
+`demo` is an admin of all three. The others join their organisation on their first login. To test
+an invited user, first invite `bob` to `Encord-OIDC` as `demo`.
+
+Add users under `oidc` or `saml` in `charts/encord-backfills/values.yaml`, then run `make up`.
+
+### Who trusts whom
+
+Encord only trusts Zitadel. Zitadel trusts the login servers that `make auth` registers in it. The
+two fake servers play the login systems of two different customers, and know nothing of each
+other or of Encord.
+
+```mermaid
+flowchart LR
+  encord[Encord] -->|trusts| zitadel[Zitadel]
+  zitadel -->|"trusts, over OIDC"| oidc[Fake OIDC server]
+  zitadel -->|"trusts, over SAML"| saml[Fake SAML server]
+```
+
+Encord picks the login from the domain of the email address. The organisation that owns the
+domain names one of Zitadel's providers in its `SSO_PROVIDER_ID` preference. Without one, users
+log in with a password.
+
+### Password
+
+```mermaid
+sequenceDiagram
+  actor browser as Browser
+  participant api as Encord API
+  participant zitadel as Zitadel
+
+  browser->>api: Email
+  api-->>browser: Use a password
+  browser->>api: Email and password
+  api->>zitadel: Check them
+  zitadel-->>api: Correct
+  api-->>browser: One-time Zitadel code
+  browser->>zitadel: Swap the code
+  zitadel-->>browser: Zitadel token
+  browser->>api: Requests with the token
+```
+
+### OIDC
+
+```mermaid
+sequenceDiagram
+  actor browser as Browser
+  participant api as Encord API
+  participant zitadel as Zitadel
+  participant oidc as Fake OIDC server
+
+  browser->>api: Email
+  api->>zitadel: Start a login with this provider
+  zitadel-->>api: Login page address
+  api-->>browser: Go to the login page
+  browser->>oidc: Email and password
+  oidc-->>browser: One-time code
+  browser->>zitadel: The code
+  zitadel->>oidc: Swap the code, with the client secret
+  oidc-->>zitadel: Signed ID token: this is Alice
+  zitadel-->>browser: Proof of login
+  browser->>api: Proof of login
+  api->>zitadel: Who is this?
+  zitadel-->>api: Alice
+  api-->>browser: One-time Zitadel code
+  Note over browser,zitadel: From here on as with a password
+```
+
+The browser never sees the ID token. Zitadel fetches it itself, so it must be able to reach the
+login server.
+
+### SAML
+
+```mermaid
+sequenceDiagram
+  actor browser as Browser
+  participant api as Encord API
+  participant zitadel as Zitadel
+  participant saml as Fake SAML server
+
+  browser->>api: Email
+  api->>zitadel: Start a login with this provider
+  zitadel-->>api: Login page address, with a signed request
+  api-->>browser: Go to the login page
+  browser->>saml: Signed request, email and password
+  saml-->>browser: Signed XML assertion: this is Carol
+  browser->>zitadel: The assertion
+  zitadel-->>browser: Proof of login
+  Note over browser,zitadel: From here on as with OIDC
+```
+
+The browser carries the assertion, so Zitadel never contacts the login server during a login.
+
+### OIDC and SAML compared
+
+|                                   | OIDC                               | SAML                            |
+| --------------------------------- | ---------------------------------- | ------------------------------- |
+| Says who the user is              | ID token, signed JSON              | Assertion, signed XML           |
+| Reaches Zitadel                   | Directly from the login server     | Through the browser             |
+| Zitadel checks it with            | The server's published keys        | The certificate in its metadata |
+| The login server knows Zitadel by | Client ID, secret and callback URL | Zitadel's metadata              |
+| Set up in Zitadel with            | `idp_oidc`                         | `idp_saml`                      |
+
+SAML needs an introduction in both directions. `make auth` gives Zitadel the server's metadata,
+and then gives the server Zitadel's. With a real customer, their admin does the second half.
+
+In both, Encord links a first login to any existing user with the same email address. So it
+relies on the customer's login server to be right about who owns an address.
 
 ## Configuration
 
@@ -163,9 +278,9 @@ data in Postgres is encrypted with its key.
 - **Login.** `make auth` runs the OpenTofu files of `encord-on-prem-template`, without the part
   that needs EKS or AKS. It signs in as `iam-admin`, which Zitadel creates on its first start;
   customers create that user by hand.
-- **SSO.** Zitadel refuses to call private addresses by default, which is where our SSO servers
+- **Private addresses.** Zitadel refuses to call private addresses by default, which is where our SSO servers
   are, so `values/encord-app-dependencies.yaml` shortens its deny list. A customer whose SSO
-  server is on a private network needs the same.
+  server is on a private network needs the same for OIDC.
 - **Images.** They come through Replicated's proxy, with the licence ID as username and password.
 
 ## Known gaps

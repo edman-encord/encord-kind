@@ -38,7 +38,7 @@ copy_template() {
 
   cp "${repo_dir}/zitadel/"*.tf "${work_dir}/"
 
-  # idp_oidc is the fake OIDC server in charts/encord-backfills.
+  # idp_oidc and idp_saml are the fake servers in charts/encord-backfills.
   # cloud_provider, aws_region and eks_cluster_name only satisfy the variables' validation.
   cat >"${work_dir}/terraform.tfvars" <<TFVARS
 customer_name            = "Encord-Local"
@@ -57,6 +57,10 @@ idp_oidc = {
   client_secret = "encord-local"
   issuer        = "https://oidc.${base_domain}"
 }
+idp_saml = {
+  name         = "Fake SAML"
+  metadata_url = "https://saml.${base_domain}/module.php/saml/idp/metadata"
+}
 TFVARS
 }
 
@@ -65,6 +69,7 @@ run_tofu() {
   step "Setting up Zitadel"
   docker run --rm \
     --add-host "auth.${base_domain}:host-gateway" \
+    --add-host "saml.${base_domain}:host-gateway" \
     -v "${work_dir}:/work" -w /work \
     -v "${plugins_dir}:/plugins" -e TF_PLUGIN_CACHE_DIR=/plugins \
     -v "${wildcard_cert}:/wildcard.crt:ro" \
@@ -95,6 +100,21 @@ write_secrets() {
   apply_secret zitadel-frontend-client --from-literal="encord-client-id=${client_id}"
 }
 
+# The SAML server only answers services it knows, so give it Zitadel's metadata: its address
+# and the certificate it signs with. A customer's admin does this by hand.
+register_zitadel_in_saml_server() {
+  step "Registering Zitadel in the fake SAML server"
+  local idp_id
+  idp_id="$(jq -er '.sso_idps[] | select(.type == "saml") | .id' "${work_dir}/credentials/identifiers.json")"
+  curl -sS --fail-with-body --cacert "${wildcard_cert}" -o "${work_dir}/zitadel-saml.xml" \
+    "https://auth.${base_domain}/idps/${idp_id}/saml/metadata"
+
+  kubectl -n "${namespace}" create configmap fake-saml-server-sp \
+    --from-file=zitadel.xml="${work_dir}/zitadel-saml.xml" --dry-run=client -o yaml \
+    | kubectl apply -f -
+  restart deployment/fake-saml-server
+}
+
 main() {
   if [[ ! -f "${template_dir}/main.tf" ]]; then
     die "${template_dir}/main.tf not found. Set TEMPLATE to an encord-on-prem-template checkout"
@@ -105,6 +125,7 @@ main() {
   copy_template
   run_tofu
   write_secrets
+  register_zitadel_in_saml_server
   # The chart copies the client ID into the frontend's config.
   "${repo_dir}/scripts/install.sh" --app-only ${charts_dir:+"${charts_dir}"}
   restart_app
