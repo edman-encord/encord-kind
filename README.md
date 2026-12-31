@@ -237,9 +237,8 @@ sequenceDiagram
 The browser never sees the ID token. Zitadel fetches it itself, so it must be able to reach the
 login server.
 
-An intent is Zitadel's record of one attempt to log in through another server. Its ID and token go
-through the browser, but do not say who the user is. Encord has to ask Zitadel, so it never talks to
-the customer's login server itself.
+The intent ID and token are a receipt: "an SSO login just finished, ask me who it was". The app
+hands the receipt to Zitadel, and Zitadel answers "Alice".
 
 ### SAML
 
@@ -274,40 +273,13 @@ The browser carries the assertion, so Zitadel never contacts the login server du
 SAML needs an introduction in both directions. `make auth` gives Zitadel the server's metadata,
 and then gives the server Zitadel's. With a real customer, their admin does the second half.
 
-### How a login becomes a token
+### What is standard, and what is not
 
-Every login ends the same way: Zitadel gives the browser a token, over standard OIDC. Zitadel
-normally shows its own login page for that. Encord has its own, so the app does that page's job:
+Customers' login servers only talk to Zitadel, over standard OIDC or SAML.
 
-```mermaid
-sequenceDiagram
-  actor browser as Browser
-  participant app as Encord app
-  participant zitadel as Zitadel
-
-  browser->>app: Hash of a new secret,<br/>with a password or an intent
-  app->>zitadel: Start an OIDC login, with the hash
-  zitadel-->>app: Login request ID
-  app->>zitadel: Check the password or intent
-  zitadel-->>app: Session
-  app->>zitadel: Complete the login request<br/>with the session
-  zitadel-->>browser: One-time code<br/>(relayed through the app)
-  browser->>zitadel: The code and the secret
-  zitadel-->>browser: Zitadel token
-  browser->>app: Requests with the token
-  app->>zitadel: Is this token valid?
-  zitadel-->>app: Yes, it is Alice's
-```
-
-The code is useless without the secret, which only the browser has. The app never issues the token,
-and never reads it: it asks Zitadel, and remembers the answer for 5 minutes.
-
-| Step                          | Standard                                            |
-| ----------------------------- | --------------------------------------------------- |
-| One-time code, then token     | OIDC, authorization code flow (OAuth 2.0, RFC 6749) |
-| The secret and its hash       | PKCE (RFC 7636)                                     |
-| Asking if a token is valid    | Token introspection (RFC 7662)                      |
-| Intents, sessions, completing | None, this is Zitadel's API for custom login pages  |
+The Encord app does not only use standards. It has its own login page instead of Zitadel's, so it has
+to log people in through Zitadel's own API, which is where the intent comes from. **Replacing Zitadel
+would mean rewriting that part of the app.** With Zitadel's login page, standard OIDC would be enough.
 
 ## Configuration
 
