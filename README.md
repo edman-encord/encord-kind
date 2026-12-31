@@ -199,16 +199,16 @@ log in with a password.
 ```mermaid
 sequenceDiagram
   actor browser as Browser
-  participant api as Encord API
+  participant app as Encord app
   participant zitadel as Zitadel
 
-  browser->>api: Email
-  api-->>browser: Use a password
-  browser->>zitadel: Email and password<br/>(through the API)
-  zitadel-->>browser: One-time Zitadel code<br/>(through the API)
+  browser->>app: Email
+  app-->>browser: Use a password
+  browser->>zitadel: Email and password<br/>(relayed through the app)
+  zitadel-->>browser: One-time Zitadel code<br/>(relayed through the app)
   browser->>zitadel: Swap the code
   zitadel-->>browser: Zitadel token
-  browser->>api: Requests with the token
+  browser->>app: Requests with the token
 ```
 
 ### OIDC
@@ -216,21 +216,21 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
   actor browser as Browser
-  participant api as Encord API
+  participant app as Encord app
   participant zitadel as Zitadel
   participant oidc as Fake OIDC server
 
-  browser->>api: Email
-  api->>zitadel: Start a login with this provider
-  zitadel-->>browser: Login page address<br/>(through the API)
+  browser->>app: Email
+  app->>zitadel: Start a login with this provider
+  zitadel-->>browser: Login page address<br/>(relayed through the app)
   browser->>oidc: Email and password
   oidc-->>zitadel: One-time code<br/>(redirect through the browser)
   zitadel->>oidc: Swap the code, with the client secret
   oidc-->>zitadel: Signed ID token: this is Alice
-  zitadel-->>api: Intent ID and token<br/>(redirect through the browser)
-  api->>zitadel: Who logged in with this intent?
-  zitadel-->>api: Alice
-  zitadel-->>browser: One-time Zitadel code<br/>(through the API)
+  zitadel-->>app: Intent ID and token<br/>(redirect through the browser)
+  app->>zitadel: Who logged in with this intent?
+  zitadel-->>app: Alice
+  zitadel-->>browser: One-time Zitadel code<br/>(relayed through the app)
   Note over browser,zitadel: From here on as with a password
 ```
 
@@ -246,16 +246,16 @@ the customer's login server itself.
 ```mermaid
 sequenceDiagram
   actor browser as Browser
-  participant api as Encord API
+  participant app as Encord app
   participant zitadel as Zitadel
   participant saml as Fake SAML server
 
-  browser->>api: Email
-  api->>zitadel: Start a login with this provider
-  zitadel-->>browser: Login page address, with a signed request<br/>(through the API)
+  browser->>app: Email
+  app->>zitadel: Start a login with this provider
+  zitadel-->>browser: Login page address, with a signed request<br/>(relayed through the app)
   browser->>saml: Signed request, email and password
   saml-->>zitadel: Signed XML assertion: this is Bob<br/>(form post through the browser)
-  zitadel-->>api: Intent ID and token<br/>(redirect through the browser)
+  zitadel-->>app: Intent ID and token<br/>(redirect through the browser)
   Note over browser,zitadel: From here on as with OIDC
 ```
 
@@ -277,29 +277,29 @@ and then gives the server Zitadel's. With a real customer, their admin does the 
 ### How a login becomes a token
 
 Every login ends the same way: Zitadel gives the browser a token, over standard OIDC. Zitadel
-normally shows its own login page for that. Encord has its own, so its API does that page's job:
+normally shows its own login page for that. Encord has its own, so the app does that page's job:
 
 ```mermaid
 sequenceDiagram
   actor browser as Browser
-  participant api as Encord API
+  participant app as Encord app
   participant zitadel as Zitadel
 
-  browser->>api: Hash of a new secret,<br/>with a password or an intent
-  api->>zitadel: Start an OIDC login, with the hash
-  zitadel-->>api: Login request ID
-  api->>zitadel: Check the password or intent
-  zitadel-->>api: Session
-  api->>zitadel: Complete the login request<br/>with the session
-  zitadel-->>browser: One-time code<br/>(through the API)
+  browser->>app: Hash of a new secret,<br/>with a password or an intent
+  app->>zitadel: Start an OIDC login, with the hash
+  zitadel-->>app: Login request ID
+  app->>zitadel: Check the password or intent
+  zitadel-->>app: Session
+  app->>zitadel: Complete the login request<br/>with the session
+  zitadel-->>browser: One-time code<br/>(relayed through the app)
   browser->>zitadel: The code and the secret
   zitadel-->>browser: Zitadel token
-  browser->>api: Requests with the token
-  api->>zitadel: Is this token valid?
-  zitadel-->>api: Yes, it is Alice's
+  browser->>app: Requests with the token
+  app->>zitadel: Is this token valid?
+  zitadel-->>app: Yes, it is Alice's
 ```
 
-The code is useless without the secret, which only the browser has. The API never issues the token,
+The code is useless without the secret, which only the browser has. The app never issues the token,
 and never reads it: it asks Zitadel, and remembers the answer for 5 minutes.
 
 | Step                          | Standard                                            |
