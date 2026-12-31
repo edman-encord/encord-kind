@@ -114,7 +114,7 @@ main() {
   # The name and domain that scripts/test-auth.sh expects.
   onboard "ACME SSO" sso.encord.ai "$(sso_preferences "${tests_idp}")"
 
-  step "Log in at https://app.${base_domain} as ${email}, or with SSO as alice@oidc.${base_domain} or carol@saml.${base_domain}"
+  step "Log in at https://app.${base_domain} as ${email}, or with SSO as alice@oidc.${base_domain} or bob@saml.${base_domain}"
 }
 
 main

@@ -142,16 +142,15 @@ The password is `Local-User-1!` for everyone.
 | -------------------------------- | -------------- | -------- | ------------------- |
 | `demo@encord.localtest.me`       | `Encord-Local` | Password | Zitadel             |
 | `alice@oidc.encord.localtest.me` | `Encord-OIDC`  | OIDC     | `fake-oidc-server`  |
-| `bob@oidc.encord.localtest.me`   | `Encord-OIDC`  | OIDC     | `fake-oidc-server`  |
-| `carol@saml.encord.localtest.me` | `Encord-SAML`  | SAML     | `fake-saml-server`  |
+| `bob@saml.encord.localtest.me`   | `Encord-SAML`  | SAML     | `fake-saml-server`  |
 
 There are three organisations because each can only have one SSO provider. They play three
 customers: one without SSO, one with OIDC and one with SAML. A real install usually has just one.
 A fourth, `ACME SSO`, is only for `make test-auth`.
 
 `demo` is an admin of all three, to be able to invite users to them, so it has to pick a workspace
-after logging in. `Encord-Local` is the usual one. The others join their organisation on their
-first login. To test an invited user, first invite `bob` to `Encord-OIDC` as `demo`.
+after logging in. `Encord-Local` is the usual one. Alice and Bob join their organisation on
+their first login. To test an invited user, invite them as `demo` before that.
 
 Add users under `oidc` or `saml` in `charts/encord-backfills/values.yaml`, then run `make up`.
 
@@ -234,7 +233,7 @@ sequenceDiagram
   zitadel-->>api: Login page address, with a signed request
   api-->>browser: Go to the login page
   browser->>saml: Signed request, email and password
-  saml-->>browser: Signed XML assertion: this is Carol
+  saml-->>browser: Signed XML assertion: this is Bob
   browser->>zitadel: The assertion
   zitadel-->>browser: Proof of login
   Note over browser,zitadel: From here on as with OIDC
