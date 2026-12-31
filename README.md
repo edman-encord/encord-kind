@@ -204,8 +204,10 @@ sequenceDiagram
 
   browser->>app: Email
   app-->>browser: Use a password
-  browser->>zitadel: Email and password<br/>(relayed through the app)
-  zitadel-->>browser: One-time Zitadel code<br/>(relayed through the app)
+  browser->>app: Email and password
+  app->>zitadel: Email and password (relayed)
+  zitadel-->>app: One-time Zitadel code
+  app-->>browser: One-time Zitadel code (relayed)
   browser->>zitadel: Swap the code
   zitadel-->>browser: Zitadel token
   browser->>app: Requests with the token
@@ -222,7 +224,8 @@ sequenceDiagram
 
   browser->>app: Email
   app->>zitadel: Start a login with this provider
-  zitadel-->>browser: Login page address<br/>(relayed through the app)
+  zitadel-->>app: Login page address
+  app-->>browser: Login page address (relayed)
   browser->>oidc: Email and password
   oidc-->>zitadel: One-time code<br/>(redirect through the browser)
   zitadel->>oidc: Swap the code, with the client secret
@@ -230,7 +233,8 @@ sequenceDiagram
   zitadel-->>app: Intent ID and token<br/>(redirect through the browser)
   app->>zitadel: Who logged in with this intent?
   zitadel-->>app: Alice
-  zitadel-->>browser: One-time Zitadel code<br/>(relayed through the app)
+  zitadel-->>app: One-time Zitadel code
+  app-->>browser: One-time Zitadel code (relayed)
   Note over browser,zitadel: From here on as with a password
 ```
 
@@ -251,7 +255,8 @@ sequenceDiagram
 
   browser->>app: Email
   app->>zitadel: Start a login with this provider
-  zitadel-->>browser: Login page address, with a signed request<br/>(relayed through the app)
+  zitadel-->>app: Login page address, with a signed request
+  app-->>browser: Login page address, with a signed request (relayed)
   browser->>saml: Signed request, email and password
   saml-->>zitadel: Signed XML assertion: this is Bob<br/>(form post through the browser)
   zitadel-->>app: Intent ID and token<br/>(redirect through the browser)
