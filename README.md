@@ -5,19 +5,16 @@ cluster, to test the on-prem Helm charts without a cloud account.
 
 ## This or Docker Compose?
 
-`cord-backend/local-dev/` has a Docker Compose stack for developing the app. Use that one to write
-code, and this one to test what customers install.
+`cord-backend/local-dev/` has a Docker Compose stack. Use that one to write code, and this one to
+test what customers install.
 
 |             | This repo                               | Docker Compose                       |
 | ----------- | --------------------------------------- | ------------------------------------ |
 | Runs        | The release's own charts and images     | The backend from your checkout       |
-| Code change | Build an image and restart              | Mounted into the containers          |
+| Code change | About 90 seconds, to build and restart  | Seconds, the code is mounted         |
 | Frontend    | Included                                | Run separately, from `cord-frontend` |
 | Login       | Zitadel, at the version customers get   | WorkOS, as in SaaS                   |
 | Use it for  | Charts, upgrades, on-prem login and SSO | Writing and debugging code           |
-
-Compose also has `zitadel` and `on_prem` profiles for on-prem login. They describe that setup a
-second time, by hand, and have fallen behind the charts.
 
 ## Overview
 
@@ -101,38 +98,64 @@ Then log in at https://app.encord.localtest.me as `demo@encord.localtest.me`, pa
 
 `make down` deletes the cluster and its data. Every other command is safe to run again.
 
-## Options
+## Test unreleased code
 
-Pass these to `make`, for example `make install ENCORD_VERSION=2.74.0`.
-
-| Variable                      | Used by                     | Default                                          |
-| ----------------------------- | --------------------------- | ------------------------------------------------ |
-| `ENCORD_VERSION`              | `images`, `install`, `auth` | The release set in the `Makefile`                |
-| `CHARTS`                      | `install`, `auth`           | Empty: the release's own charts                  |
-| `BACKEND`                     | `images`, `test-auth`       | `~/git/encord-team/cord-backend/master`          |
-| `TEMPLATE`                    | `auth`, `seed`              | `~/git/encord-team/encord-on-prem-template/main` |
-| `SEED_EMAIL`, `SEED_PASSWORD` | `seed`                      | `demo@encord.localtest.me`, `Local-User-1!`      |
-
-**Changing values or version.** Edit `values/` or set `ENCORD_VERSION`, then run `make install`
-again. `make auth` and `make seed` are only needed once per cluster.
-
-**Testing a branch's charts.** Point `CHARTS` at its `replicated/` directory:
+Start from a running cluster, and point these at a `cord-backend` worktree. Uncommitted changes are
+included.
 
 ```bash
-make install CHARTS=~/git/encord-team/cord-backend/<branch>/replicated
+branch=~/git/encord-team/cord-backend/<branch>
+
+make images SOURCE=$branch             # its backend code
+make install CHARTS=$branch/replicated # its Helm charts
 ```
 
-The images still come from `ENCORD_VERSION`, because the tags in the source charts are old
-placeholders that the release build replaces.
+Use either one, or both. Run `make images` again after each code change; it takes about 90 seconds.
+Changes to the database schema also need `make install`, which runs the migrations.
 
-**Native images.** Encord publishes amd64 images only, which Apple silicon has to emulate.
-`make images` builds the release's backend images for arm64 from its source commit, and puts
-the published frontend files on an arm64 web server. Run it once per release and per cluster.
-These images lack the Ubuntu Pro security patches, so keep them local.
+To go back to the release, run `make images` and `make install` without them. That does not undo
+migrations; for those, start over with `make down`.
 
-**Login tests.** `make test-auth` runs the `zitadel-integration-tests` of `cord-backend` against
-the cluster, at the release's commit. They play an OIDC server themselves, on port 56789, and
-log in to the organisation `ACME SSO`.
+- The frontend always comes from the release.
+- With `CHARTS` alone, the images come from the release too.
+- Pass the same `CHARTS` to `make auth`, or it puts the release's charts back.
+
+## Test SSO logins
+
+`make test-auth` runs the `zitadel-integration-tests` of `cord-backend` against the cluster, at the
+release's commit. To try a login by hand, see [Logging in](#logging-in).
+
+## Options
+
+Pass these to `make`, for example `make install ENCORD_VERSION=2.74.0`, or `export` them to use the
+same ones in every step.
+
+| Variable                      | Used by                                  | Default                                          |
+| ----------------------------- | ---------------------------------------- | ------------------------------------------------ |
+| `ENCORD_VERSION`              | `images`, `install`, `auth`, `test-auth` | The release set in the `Makefile`                |
+| `SOURCE`                      | `images`                                 | Empty: the release's code                        |
+| `CHARTS`                      | `install`, `auth`                        | Empty: the release's charts                      |
+| `SEED_EMAIL`, `SEED_PASSWORD` | `seed`                                   | `demo@encord.localtest.me`, `Local-User-1!`      |
+| `BACKEND`                     | `images`, `test-auth`                    | `~/git/encord-team/cord-backend/master`          |
+| `TEMPLATE`                    | `auth`, `seed`                           | `~/git/encord-team/encord-on-prem-template/main` |
+
+`BACKEND` is only where to find the release's commit. To build your own code, use `SOURCE`.
+
+For example, a cluster with a given release and your own first user:
+
+```bash
+export ENCORD_VERSION=2.74.0
+export SEED_EMAIL=me@encord.localtest.me
+export SEED_PASSWORD='My-Password-1!' # 12+ characters, upper, lower, digit and symbol
+
+REPLICATED_LICENSE_ID=... make up
+make images
+make install
+make auth
+make seed
+```
+
+After changing `values/`, run `make install` again.
 
 ## Logging in
 
@@ -208,9 +231,9 @@ sequenceDiagram
   browser->>zitadel: The code
   zitadel->>oidc: Swap the code, with the client secret
   oidc-->>zitadel: Signed ID token: this is Alice
-  zitadel-->>browser: Proof of login
-  browser->>api: Proof of login
-  api->>zitadel: Who is this?
+  zitadel-->>browser: Intent ID and token
+  browser->>api: Intent ID and token
+  api->>zitadel: Who logged in with this intent?
   zitadel-->>api: Alice
   api-->>browser: One-time Zitadel code
   Note over browser,zitadel: From here on as with a password
@@ -218,6 +241,10 @@ sequenceDiagram
 
 The browser never sees the ID token. Zitadel fetches it itself, so it must be able to reach the
 login server.
+
+An intent is Zitadel's record of one attempt to log in through another server. Its ID and token go
+through the browser, but do not say who the user is. Encord has to ask Zitadel, so it never deals
+with OIDC or SAML itself.
 
 ### SAML
 
@@ -235,7 +262,7 @@ sequenceDiagram
   browser->>saml: Signed request, email and password
   saml-->>browser: Signed XML assertion: this is Bob
   browser->>zitadel: The assertion
-  zitadel-->>browser: Proof of login
+  zitadel-->>browser: Intent ID and token
   Note over browser,zitadel: From here on as with OIDC
 ```
 
@@ -254,9 +281,6 @@ The browser carries the assertion, so Zitadel never contacts the login server du
 SAML needs an introduction in both directions. `make auth` gives Zitadel the server's metadata,
 and then gives the server Zitadel's. With a real customer, their admin does the second half.
 
-In both, Encord links a first login to any existing user with the same email address. So it
-relies on the customer's login server to be right about who owns an address.
-
 ## Configuration
 
 | File                                  | Contents                                                                  |
@@ -266,8 +290,7 @@ relies on the customer's login server to be right about who owns an address.
 | `values/encord-app.yaml`              | Scales the app down to fit a laptop, and points it at the local stand-ins |
 | `.state/` (not in git)                | Generated credentials, the certificate and the downloaded charts          |
 
-The passwords in `values/` are throwaway. Keep `.state/generated.yaml` as long as the cluster:
-data in Postgres is encrypted with its key.
+The passwords in `values/` are throwaway. Keep `.state/generated.yaml` as long as the cluster lives: data in Postgres is encrypted with its key.
 
 ## How it works
 
@@ -286,6 +309,8 @@ data in Postgres is encrypted with its key.
   are, so `values/encord-app-dependencies.yaml` shortens its deny list. A customer whose SSO
   server is on a private network needs the same for OIDC.
 - **Images.** They come through Replicated's proxy, with the licence ID as username and password.
+  Encord only publishes them for amd64, which Apple silicon has to emulate, so `make images` builds
+  them for arm64. Those lack the Ubuntu Pro security patches, so keep them local.
 
 ## Known gaps
 

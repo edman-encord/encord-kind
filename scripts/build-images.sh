@@ -4,18 +4,23 @@
 # emulated. They get the names of the published images and go straight into the kind node, so
 # scripts/install.sh uses them without changes. ml-inference is left out, it is not running.
 #
-# Usage: ENCORD_VERSION=2.74.0 scripts/build-images.sh path/to/cord-backend/<worktree>
+# With a second path, build the backend from that checkout as it is, uncommitted changes
+# included, instead of from the release's commit. The frontend is then left alone.
+#
+# Usage: ENCORD_VERSION=2.74.0 scripts/build-images.sh path/to/cord-backend/<worktree> [checkout to build]
 
 set -euo pipefail # no -x, it would trace the licence ID
 
 source "$(dirname "$0")/lib.sh"
 
 backend_repo="${1:?path to a cord-backend checkout}"
+checkout="${2:-}"
 images="images.app.encord.com/proxy/encord-app/europe-west2-docker.pkg.dev/cord-ai-platform"
 base_image="europe-west2-docker.pkg.dev/cord-ai-platform/cord-api/ubuntu-esm:24.04"
 local_base="encord-kind/ubuntu:24.04"
 
-# What the two backend Dockerfiles copy from projects/.
+# What the two backend Dockerfiles copy, from the top of the repo and from projects/.
+backend_files=(.dockerignore Cargo.toml Cargo.lock crates)
 backend_projects=(
   api-server cloud-utils db encord_jcs labels message-broker ml-utils pubsub sqlacodegen
   web-auth zitadel-api-client
@@ -31,22 +36,38 @@ build_base() {
   build --target build -t "${local_base}-build" - <"${repo_dir}/images/ubuntu.Dockerfile"
 }
 
-# Sets source_dir: the source the release was built from, whatever the checkout is on.
-export_backend_source() {
+# The source the release was built from, whatever the repo is on.
+export_release_source() {
   local commit="$1"
   step "Exporting cord-backend ${commit}"
   if ! git -C "${backend_repo}" cat-file -e "${commit}^{commit}" 2>/dev/null; then
     git -C "${backend_repo}" fetch --no-tags origin "${commit}"
   fi
 
-  source_dir="${tmp}/cord-backend"
-  mkdir -p "${source_dir}/projects"
-  git -C "${backend_repo}" archive "${commit}" .dockerignore Cargo.toml Cargo.lock crates \
+  git -C "${backend_repo}" archive "${commit}" "${backend_files[@]}" \
     | tar -x -C "${source_dir}"
   # Separately, because .gitattributes leaves projects/ out of an archive of the whole repo.
   git -C "${backend_repo}" archive "${commit}:projects" "${backend_projects[@]}" \
     | tar -x -C "${source_dir}/projects"
+}
 
+# The files of a checkout as they are now, without the ones git ignores.
+export_checkout_source() {
+  step "Copying ${checkout}"
+  local file
+  git -C "${checkout}" ls-files -z --cached --others --exclude-standard -- \
+    "${backend_files[@]}" "${backend_projects[@]/#/projects/}" \
+    | while IFS= read -r -d '' file; do
+      # Deleted files are still listed until that is committed.
+      if [[ -e "${checkout}/${file}" || -L "${checkout}/${file}" ]]; then
+        printf '%s\0' "${file}"
+      fi
+    done \
+    | tar -c -C "${checkout}" --null -T - \
+    | tar -x -C "${source_dir}"
+}
+
+create_empty_env_files() {
   # The Dockerfiles copy the env files of Encord's own environments. On-prem reads
   # /secrets/.env.onprem instead, so empty ones will do.
   local env_file
@@ -113,12 +134,24 @@ main() {
   tmp="$(mktemp -d)"
   trap 'rm -rf "${tmp}"' EXIT
 
+  source_dir="${tmp}/cord-backend"
+  mkdir -p "${source_dir}/projects"
+  if [[ -n "${checkout}" ]]; then
+    export_checkout_source
+  else
+    export_release_source "${commit}"
+  fi
+  create_empty_env_files
+
   build_base
-  export_backend_source "${commit}"
   build_backend api-server "${api_server}"
   build_backend message-broker "${message_broker}"
-  build_frontend "${frontend}"
-  load_into_node "${api_server}" "${message_broker}" "${frontend}"
+  local built=("${api_server}" "${message_broker}")
+  if [[ -z "${checkout}" ]]; then
+    build_frontend "${frontend}"
+    built+=("${frontend}")
+  fi
+  load_into_node "${built[@]}"
 
   if kubectl -n "${namespace}" get deployment encord-app-api-server >/dev/null 2>&1; then
     restart_app

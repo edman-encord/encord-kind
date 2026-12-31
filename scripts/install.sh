@@ -21,10 +21,8 @@ image_tags=() # extra helm arguments, only for a branch's charts
 
 prepare_branch_charts() {
   step "Building the charts in ${charts_dir}"
-  # encord-app-dependencies pulls Zitadel from this repo by URL, which helm only resolves
-  # when the repo is registered.
-  helm repo add zitadel https://charts.zitadel.com --force-update
-  helm dependency build "${charts_dir}/encord-app-dependencies"
+  # Only encord-app needs this. The charts that encord-app-dependencies depends on are in git,
+  # already packaged, and a release uses those.
   helm dependency build "${charts_dir}/encord-app"
 
   # The image tags in the source charts are old placeholders, the release build sets the real
