@@ -204,10 +204,8 @@ sequenceDiagram
 
   browser->>api: Email
   api-->>browser: Use a password
-  browser->>api: Email and password
-  api->>zitadel: Check them
-  zitadel-->>api: Correct
-  api-->>browser: One-time Zitadel code
+  browser->>zitadel: Email and password<br/>(through the API)
+  zitadel-->>browser: One-time Zitadel code<br/>(through the API)
   browser->>zitadel: Swap the code
   zitadel-->>browser: Zitadel token
   browser->>api: Requests with the token
@@ -224,18 +222,15 @@ sequenceDiagram
 
   browser->>api: Email
   api->>zitadel: Start a login with this provider
-  zitadel-->>api: Login page address
-  api-->>browser: Go to the login page
+  zitadel-->>browser: Login page address<br/>(through the API)
   browser->>oidc: Email and password
-  oidc-->>browser: One-time code
-  browser->>zitadel: The code
+  oidc-->>zitadel: One-time code<br/>(redirect through the browser)
   zitadel->>oidc: Swap the code, with the client secret
   oidc-->>zitadel: Signed ID token: this is Alice
-  zitadel-->>browser: Intent ID and token
-  browser->>api: Intent ID and token
+  zitadel-->>api: Intent ID and token<br/>(redirect through the browser)
   api->>zitadel: Who logged in with this intent?
   zitadel-->>api: Alice
-  api-->>browser: One-time Zitadel code
+  zitadel-->>browser: One-time Zitadel code<br/>(through the API)
   Note over browser,zitadel: From here on as with a password
 ```
 
@@ -243,8 +238,8 @@ The browser never sees the ID token. Zitadel fetches it itself, so it must be ab
 login server.
 
 An intent is Zitadel's record of one attempt to log in through another server. Its ID and token go
-through the browser, but do not say who the user is. Encord has to ask Zitadel, so it never deals
-with OIDC or SAML itself.
+through the browser, but do not say who the user is. Encord has to ask Zitadel, so it never talks to
+the customer's login server itself.
 
 ### SAML
 
@@ -257,12 +252,10 @@ sequenceDiagram
 
   browser->>api: Email
   api->>zitadel: Start a login with this provider
-  zitadel-->>api: Login page address, with a signed request
-  api-->>browser: Go to the login page
+  zitadel-->>browser: Login page address, with a signed request<br/>(through the API)
   browser->>saml: Signed request, email and password
-  saml-->>browser: Signed XML assertion: this is Bob
-  browser->>zitadel: The assertion
-  zitadel-->>browser: Intent ID and token
+  saml-->>zitadel: Signed XML assertion: this is Bob<br/>(form post through the browser)
+  zitadel-->>api: Intent ID and token<br/>(redirect through the browser)
   Note over browser,zitadel: From here on as with OIDC
 ```
 
@@ -280,6 +273,41 @@ The browser carries the assertion, so Zitadel never contacts the login server du
 
 SAML needs an introduction in both directions. `make auth` gives Zitadel the server's metadata,
 and then gives the server Zitadel's. With a real customer, their admin does the second half.
+
+### How a login becomes a token
+
+Every login ends the same way: Zitadel gives the browser a token, over standard OIDC. Zitadel
+normally shows its own login page for that. Encord has its own, so its API does that page's job:
+
+```mermaid
+sequenceDiagram
+  actor browser as Browser
+  participant api as Encord API
+  participant zitadel as Zitadel
+
+  browser->>api: Hash of a new secret,<br/>with a password or an intent
+  api->>zitadel: Start an OIDC login, with the hash
+  zitadel-->>api: Login request ID
+  api->>zitadel: Check the password or intent
+  zitadel-->>api: Session
+  api->>zitadel: Complete the login request<br/>with the session
+  zitadel-->>browser: One-time code<br/>(through the API)
+  browser->>zitadel: The code and the secret
+  zitadel-->>browser: Zitadel token
+  browser->>api: Requests with the token
+  api->>zitadel: Is this token valid?
+  zitadel-->>api: Yes, it is Alice's
+```
+
+The code is useless without the secret, which only the browser has. The API never issues the token,
+and never reads it: it asks Zitadel, and remembers the answer for 5 minutes.
+
+| Step                          | Standard                                            |
+| ----------------------------- | --------------------------------------------------- |
+| One-time code, then token     | OIDC, authorization code flow (OAuth 2.0, RFC 6749) |
+| The secret and its hash       | PKCE (RFC 7636)                                     |
+| Asking if a token is valid    | Token introspection (RFC 7662)                      |
+| Intents, sessions, completing | None, this is Zitadel's API for custom login pages  |
 
 ## Configuration
 
